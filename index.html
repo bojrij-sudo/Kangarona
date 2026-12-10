@@ -2,10 +2,12 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0e2233">
 <title>Государства — стратегия завоевания</title>
 <style>
-  html,body{margin:0;height:100%;background:#0e2233;color:#e8e8e8;font-family:'Segoe UI',Arial,sans-serif;overflow:hidden}
+  *{-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#0e2233;color:#e8e8e8;font-family:'Segoe UI',Arial,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
   #wrap{display:flex;height:100%}
   #side{width:260px;flex:0 0 260px;background:#1d212b;padding:10px;box-sizing:border-box;overflow-y:auto;border-right:1px solid #2c3140;transition:margin .2s}
   #side.hide{margin-left:-260px}
@@ -28,10 +30,22 @@
   #overlay h2{font-size:26px;margin:0 0 12px}
   #overlay p{max-width:620px;line-height:1.6;color:#c8d0dc;font-size:14px}
   #stage{flex:1;display:flex;align-items:center;justify-content:center;height:100%;padding:4px;box-sizing:border-box;position:relative;min-width:0}
-  canvas{display:block;cursor:crosshair;border-radius:10px;box-shadow:0 0 40px rgba(0,0,0,.5)}
-  #panelBtn{position:fixed;top:8px;left:8px;z-index:30;padding:4px 10px;font-size:14px}
+  canvas{display:block;cursor:crosshair;border-radius:10px;box-shadow:0 0 40px rgba(0,0,0,.5);touch-action:none}
+  #panelBtn{position:fixed;top:8px;left:8px;z-index:60;padding:4px 10px;font-size:14px}
   .warn{color:#f87171}.good{color:#4ade80}.ally{color:#7dd3fc}.neu{color:#cbd5e1}
-  #hint{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);font-size:12px;color:#9fb0c8;background:rgba(20,24,32,.85);padding:5px 12px;border-radius:6px;display:none;z-index:20}
+  #hint{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);font-size:12px;color:#9fb0c8;background:rgba(20,24,32,.85);padding:5px 12px;border-radius:6px;display:none;z-index:20;max-width:92vw;text-align:center}
+  #offer{position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:45;background:#232837;border:1px solid #454f66;border-radius:10px;padding:10px 14px;display:none;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.6);max-width:92vw}
+  /* MOBILE: панель-шторка и крупные цели нажатия */
+  @media (max-width:760px){
+    #side{position:fixed;top:0;left:0;bottom:0;z-index:40;width:80%;max-width:320px;transform:translateX(-105%);transition:transform .25s;box-shadow:6px 0 30px rgba(0,0,0,.6)}
+    #side.open{transform:none}
+    .mini{padding:7px 12px;font-size:13px}
+    #ctx .ci{padding:11px 12px;font-size:15px}
+    #ctx{min-width:230px}
+    #overlay h2{font-size:20px}
+    #overlay p{font-size:13px}
+    #log{height:90px}
+  }
 </style>
 </head>
 <body>
@@ -47,28 +61,25 @@
     <div id="diplo"></div>
     <h3>Журнал</h3>
     <div id="log"></div>
-    <div style="font-size:11px;color:#8fa0ba;margin-top:8px;line-height:1.5">
-      <b>ЛКМ</b> по вражеской границе — наступление фронтом<br>
-      <b>ПКМ</b> — постройки, юниты, ракеты, дипломатия<br>
-      <b>Esc</b> — отмена
-    </div>
+    <!-- MOBILE: текст управления подставляется по типу устройства -->
+    <div id="helpBox" style="font-size:11px;color:#8fa0ba;margin-top:8px;line-height:1.5"></div>
   </div>
   <div id="stage"><canvas id="map"></canvas></div>
 </div>
 <div id="ctx"></div>
 <div id="hint"></div>
+<!-- MOBILE: баннер предложения союза вместо confirm() -->
+<div id="offer"><span id="offerTxt"></span> <button class="mini" onclick="answerOffer(true)">Принять</button> <button class="mini" onclick="answerOffer(false)">Отклонить</button></div>
 <div id="overlay">
   <h2>🌍 Государства</h2>
-  <p>Вы — правительство одного из восьми государств. Захватите все чужие земли.<br><br>
-  <b>ЛКМ</b> по вражеской земле у вашей границы — наступление фронтом.<br>
-  <b>ПКМ</b> — меню: постройки, корабли из порта, истребители с аэродрома, ракеты из шахты, десант, дипломатия.<br><br>
-  Поезда ходят от фабрик, торговые корабли — между портами, военные корабли и истребители выпускаются вручную через ПКМ.</p>
+  <p id="howto"></p>
   <button class="mini" style="padding:10px 30px;font-size:15px" onclick="startGame()">Начать игру</button>
 </div>
 <script>
 'use strict';
 // ================= КОНСТАНТЫ =================
 const COLS=30, ROWS=19, CELL=30, MAXU=90;
+const IS_TOUCH=matchMedia('(pointer:coarse)').matches||'ontouchstart' in window; // MOBILE
 const BLD_LIST=[
  {id:'city',    name:'Город',        cost:100, ico:'🌁'},
  {id:'factory', name:'Фабрика',      cost:150, ico:'🏭'},
@@ -110,23 +121,39 @@ let SC=1, OX=0, OY=0;   // масштаб и смещение карты на э
 const WW=COLS*CELL, WH=ROWS*CELL;
 const cv=document.getElementById('map'), ctx=cv.getContext('2d');
 const ctxMenu=document.getElementById('ctx'), hintEl=document.getElementById('hint');
+let VW=0, VH=0, DPR=1, fitSC=1, fitInit=false; // MOBILE: логический размер и DPR
 
 // ================= РАЗМЕР ОКНА =================
 function resize(){
   const stage=document.getElementById('stage');
   const w=Math.max(200,stage.clientWidth-8), h=Math.max(150,stage.clientHeight-8);
-  cv.width=w; cv.height=h;
-  SC=Math.min(w/WW, h/WH);
-  OX=(w-WW*SC)/2; OY=(h-WH*SC)/2;
+  DPR=Math.min(2,window.devicePixelRatio||1); // MOBILE: чёткий рендер на retina
+  VW=w; VH=h;
+  cv.width=Math.round(w*DPR); cv.height=Math.round(h*DPR);
+  cv.style.width=w+'px'; cv.style.height=h+'px';
+  fitSC=Math.min(w/WW,h/WH);
+  if(!fitInit){ SC=fitSC; OX=(w-WW*SC)/2; OY=(h-WH*SC)/2; fitInit=true; }
+  else { SC=Math.min(Math.max(SC,fitSC*0.55),fitSC*4); clampPan(); }
 }
 window.addEventListener('resize',resize);
+window.addEventListener('orientationchange',()=>setTimeout(resize,200));
 function togglePanel(){
   const s=document.getElementById('side');
-  s.classList.toggle('hide');
-  document.getElementById('panelBtn').textContent=s.classList.contains('hide')?'› панель':'‹ панель';
-  setTimeout(resize,250);
+  if(IS_TOUCH){ s.classList.toggle('open'); } // MOBILE: шторка
+  else { s.classList.toggle('hide'); document.getElementById('panelBtn').textContent=s.classList.contains('hide')?'› панель':'‹ панель'; }
+  setTimeout(resize,300);
 }
 function toScreen(x,y){ return [x*CELL*SC+OX, y*CELL*SC+OY]; } // x,y в клетках
+// MOBILE: не даём карте уехать за экран
+function clampPan(){
+  OX=Math.min(Math.max(OX,40-WW*SC), VW-40);
+  OY=Math.min(Math.max(OY,40-WH*SC), VH-40);
+}
+function zoomAt(mx,my,f){
+  const ns=Math.min(fitSC*4, Math.max(fitSC*0.55, SC*f));
+  const wx=(mx-OX)/SC, wy=(my-OY)/SC;
+  SC=ns; OX=mx-wx*SC; OY=my-wy*SC; clampPan();
+}
 
 // ================= ГЕНЕРАЦИЯ КАРТЫ =================
 function genMap(){
@@ -172,7 +199,7 @@ function cellAt(c,r){ if(c<0||r<0||c>=COLS||r>=ROWS) return null; return cells[i
 function neighbors(cell){ return [[1,0],[-1,0],[0,1],[0,-1]].map(d=>cellAt(cell.c+d[0],cell.r+d[1])).filter(Boolean); }
 function territory(s){ return cells.reduce((n,c)=>n+(c.owner===s?1:0),0); }
 function countB(s,type){ return cells.reduce((n,c)=>n+(c.owner===s&&c.bld&&c.bld.type===type?1:0),0); }
-function troopLimit(s){ return Math.max(20, 20+territory(s)*2+countB(s,'city')*40); }
+function troopLimit(s){ return 20+territory(s)*2+countB(s,'city')*40; } // FIX: избыточный max(20,…) убран
 function income(s){ return 1+countB(s,'factory')*2+Math.min(countB(s,'port'),4); }
 function hasB(s,type){ return countB(s,type)>0; }
 function atWar(a,b){ return a!==b && rel[a][b]==='war'; }
@@ -391,7 +418,7 @@ function updateUnit(u,dt){
       if(Math.hypot(best.x-u.x,best.y-u.y)<3 && u.cd>0.35){
         u.cd=0;
         flashes.push({x:u.x,y:u.y,kind:'tracer',x2:best.x,y2:best.y,life:1});
-        if(best.owner===undefined){
+        if(best.spec){ // FIX: перехват ракеты — раньше best.owner всегда определён и ветка не срабатывала
           missiles.splice(missiles.indexOf(best),1);
           booms.push({x:best.x,y:best.y,r:0.5,life:1});
           log('✈️ Истребитель перехватил ракету!');
@@ -483,8 +510,9 @@ function explode(m){
   else log('🚀 Удар «'+m.spec.name+'» от '+states[m.owner].name, m.owner===0?'good':'warn');
 }
 
-// ================= КОНТЕКСТНОЕ МЕНЮ (ПКМ) =================
+// ================= КОНТЕКСТНОЕ МЕНЮ =================
 function hideCtx(){ ctxMenu.style.display='none'; }
+let ctxJustOpened=false; // MOBILE: чтобы тап не закрыл только что открытое меню
 function ci(label,fn,disabled){
   const b=document.createElement('button');
   b.className='ci'; b.textContent=label;
@@ -496,6 +524,7 @@ function ch(t){ const d=document.createElement('div'); d.className='ch'; d.textC
 function openCtx(e,cell){
   e.preventDefault(); e.stopPropagation();
   hideCtx();
+  ctxJustOpened=true; // MOBILE
   ctxMenu.innerHTML='';
   const P=0, gold=states[P].gold;
   if(cell.owner===P&&!cell.water){
@@ -514,17 +543,17 @@ function openCtx(e,cell){
       ctxMenu.appendChild(ch('Аэродром'));
       ctxMenu.appendChild(ci('✈️ Выпустить истребитель — '+UNIT_COST.fighter,()=>spawnFighter(cell),gold<UNIT_COST.fighter));
     } else if(cell.bld.type==='silo'){
-      ctxMenu.appendChild(ch('Пуск ракеты — ЛКМ по цели'));
+      ctxMenu.appendChild(ch('Пуск ракеты — тап по цели'));
       MISSILES.forEach(m=>{
         ctxMenu.appendChild(ci('🚀 '+m.name+' — '+m.cost,()=>{
-          mode='missile'; selMiss=m.id; setHint('ЛКМ по цели для пуска «'+m.name+'»');
+          mode='missile'; selMiss=m.id; setHint('Тап по цели для пуска «'+m.name+'»');
         },gold<m.cost));
       });
     }
     if(neighbors(cell).some(n=>n.water)){
       ctxMenu.appendChild(ch('Флот'));
-      ctxMenu.appendChild(ci('🚤 Десант: этот берег → затем ЛКМ по вражескому берегу',()=>{
-        landSrc=cell; mode='landing'; setHint('ЛКМ по вражескому прибрежному берегу');
+      ctxMenu.appendChild(ci('🚤 Десант: этот берег → затем тап по вражескому берегу',()=>{
+        landSrc=cell; mode='landing'; setHint('Теперь тап по вражескому прибрежному берегу');
       },gold<UNIT_COST.landing));
     }
   } else {
@@ -542,30 +571,31 @@ function openCtx(e,cell){
       if(rel[P][cell.owner]==='war') ctxMenu.appendChild(ci('🕊️ Предложить мир '+states[cell.owner].name,()=>offerPeace(cell.owner)));
     }
   }
-  const x=Math.min(e.clientX,innerWidth-230), y=Math.min(e.clientY,innerHeight-ctxMenu.offsetHeight-10);
-  ctxMenu.style.left=x+'px'; ctxMenu.style.top=y+'px';
+  const x=Math.min(e.clientX,innerWidth-240), y=Math.min(e.clientY,innerHeight-ctxMenu.offsetHeight-10);
+  ctxMenu.style.left=Math.max(4,x)+'px'; ctxMenu.style.top=Math.max(4,y)+'px';
   ctxMenu.style.display='block';
 }
-function canvasPos(e){
+function posFromXY(cx_,cy_){ // MOBILE: координаты в клетках из экранных
   const rect=cv.getBoundingClientRect();
-  const mx=(e.clientX-rect.left)*cv.width/rect.width;
-  const my=(e.clientY-rect.top)*cv.height/rect.height;
-  return {
-    c: Math.floor((mx-OX)/SC/CELL),
-    r: Math.floor((my-OY)/SC/CELL)
-  };
+  return {c:Math.floor((cx_-rect.left-OX)/SC/CELL), r:Math.floor((cy_-rect.top-OY)/SC/CELL)};
 }
+function canvasPos(e){ return posFromXY(e.clientX,e.clientY); }
 document.addEventListener('contextmenu',e=>{
-  if(over)return;
   if(e.target!==cv)return;
   e.preventDefault();
+  if(over)return;
   const p=canvasPos(e);
   const cell=cellAt(p.c,p.r);
   if(!cell){hideCtx();return;}
-  openCtx(e,cell);
+  openCtx(e,cell); // на телефоне это длинное нажатие
 });
 document.addEventListener('mousedown',e=>{
+  if(performance.now()-lastTouchT<700)return; // MOBILE: не гасим синтетические события после тапа
   if(e.button!==2&&!ctxMenu.contains(e.target)) hideCtx();
+});
+document.addEventListener('touchend',e=>{ // MOBILE: тап мимо меню закрывает его
+  if(ctxJustOpened){ctxJustOpened=false;return;}
+  if(!ctxMenu.contains(e.target)) hideCtx();
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){hideCtx();setMode(null);}});
 
@@ -598,12 +628,8 @@ function spawnFighter(airCell){
   updateHUD();
 }
 
-// ================= КЛИК ЛКМ =================
-cv.addEventListener('click', e=>{
-  if(over)return;
-  const p=canvasPos(e);
-  const cell=cellAt(p.c,p.r);
-  if(!cell)return;
+// ================= ТАП / КЛИК =================
+function handleTap(cell,e){ // MOBILE: единый обработчик для мыши и тапа
   const P=0;
   if(mode==='missile'){
     if(!hasB(P,'silo')){log('Нужна ракетная шахта.','warn');return;}
@@ -615,22 +641,24 @@ cv.addEventListener('click', e=>{
     setMode(null);
   } else if(mode==='landing'){
     if(!landSrc){
-      if(cell.owner!==P||cell.water||!neighbors(cell).some(n=>n.water)){log('Сначала выберите СВОЙ прибрежный берег через ПКМ.','warn');return;}
-      landSrc=cell; setHint('Теперь ЛКМ по вражескому прибрежному берегу');
+      if(cell.owner!==P||cell.water||!neighbors(cell).some(n=>n.water)){log('Сначала выберите СВОЙ прибрежный берег (тап/ПКМ по нему).','warn');return;}
+      landSrc=cell; setHint('Теперь тап/ЛКМ по вражескому прибрежному берегу');
     } else {
       if(cell.owner===P||!neighbors(cell).some(n=>n.water)){log('Цель десанта — прибрежная вражеская клетка.','warn');return;}
-      if(!atWar(P,cell.owner)){log('Нет войны с этим государством. ПКМ → объявить войну.','warn');return;}
+      if(!atWar(P,cell.owner)){log('Нет войны с этим государством. Объявите войну в дипломатии.','warn');return;}
       if(states[P].gold<UNIT_COST.landing){log('Мало золота.','warn');return;}
       states[P].gold-=UNIT_COST.landing;
       const w=nearestWater(landSrc);
       spawnUnit({kind:'landing',owner:P,x:cx(w),y:cy(w),tx:cx(cell),ty:cy(cell),hp:60,home:landSrc});
       setMode(null);
     }
+  } else if(cell.owner===P&&!cell.water){
+    openCtx(e,cell); // MOBILE: тап по своей клетке открывает меню
   } else {
     const res=tryStartAttack(cell,P,'land');
     const msgs={
-      peace:'Нет войны с этим государством. ПКМ по вражеской земле → объявить войну.',
-      'no-route':'Цель не у вашей границы. Через море — десант (ПКМ по своему берегу).',
+      peace:'Нет войны с этим государством. Объявите войну в дипломатии.',
+      'no-route':'Цель не у вашей границы. Через море — десант (меню по своему берегу).',
       notroops:'Слишком мало войск для наступления (нужно 8+).',
       busy:'Наступление сюда уже идёт.',
       water:'Это море — сухопутные войска туда не пройдут.',
@@ -638,13 +666,93 @@ cv.addEventListener('click', e=>{
       free:'Ничейная земля.'
     };
     if(res===true){ log('⚔️ Начат фронт против '+states[cell.owner].name); setMode(null); }
+    else if((res==='no-route'||res==='peace')&&cell.owner>=0&&cell.owner!==P) openCtx(e,cell); // MOBILE: нет доступа — показываем меню
     else if(msgs[res]) log(msgs[res],'warn');
   }
   updateHUD();
+}
+cv.addEventListener('click', e=>{
+  if(over)return;
+  if(performance.now()-lastTouchT<700)return; // MOBILE: не дублируем тап синтетическим кликом
+  handleTap(cellAt(canvasPos(e).c,canvasPos(e).r), e);
 });
+
+// MOBILE: тап = действие, один палец = панорама, два = зум
+let tapInfo=null, pinch=null, lastTouchT=0;
+cv.addEventListener('touchstart',e=>{
+  lastTouchT=performance.now();
+  if(over)return;
+  if(e.touches.length===2){
+    const [a,b]=e.touches;
+    const rect=cv.getBoundingClientRect();
+    pinch={d0:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),
+           sc0:SC, mx0:(a.clientX+b.clientX)/2, my0:(a.clientY+b.clientY)/2, ox0:OX, oy0:OY, rect};
+    tapInfo=null;
+  } else if(e.touches.length===1){
+    const t=e.touches[0];
+    tapInfo={x:t.clientX,y:t.clientY,lx:t.clientX,ly:t.clientY,t:performance.now(),moved:false};
+  }
+  e.preventDefault();
+},{passive:false});
+cv.addEventListener('touchmove',e=>{
+  if(over)return;
+  e.preventDefault();
+  if(e.touches.length===2&&pinch){
+    const [a,b]=e.touches;
+    const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1;
+    const mx=(a.clientX+b.clientX)/2, my=(a.clientY+b.clientY)/2;
+    const rect=cv.getBoundingClientRect();
+    const lx=mx-rect.left, ly=my-rect.top;
+    const ns=Math.min(fitSC*4,Math.max(fitSC*0.55,pinch.sc0*d/pinch.d0));
+    const wx=(pinch.mx0-pinch.rect.left-pinch.ox0)/pinch.sc0;
+    const wy=(pinch.my0-pinch.rect.top-pinch.oy0)/pinch.sc0;
+    SC=ns; OX=lx-wx*SC; OY=ly-wy*SC;
+    clampPan();
+  } else if(e.touches.length===1&&tapInfo){
+    const t=e.touches[0];
+    const dx=t.clientX-tapInfo.lx, dy=t.clientY-tapInfo.ly;
+    tapInfo.lx=t.clientX; tapInfo.ly=t.clientY;
+    if(!tapInfo.moved && Math.hypot(t.clientX-tapInfo.x,t.clientY-tapInfo.y)>10) tapInfo.moved=true;
+    if(tapInfo.moved){ OX+=dx; OY+=dy; clampPan(); }
+  }
+},{passive:false});
+cv.addEventListener('touchend',e=>{
+  lastTouchT=performance.now();
+  if(over)return;
+  if(pinch&&e.touches.length<2){
+    pinch=null;
+    if(e.touches.length===1){
+      const t=e.touches[0];
+      tapInfo={x:t.clientX,y:t.clientY,lx:t.clientX,ly:t.clientY,t:0,moved:true}; // без случайного тапа
+    }
+  }
+  if(tapInfo&&!tapInfo.moved&&performance.now()-tapInfo.t<600){
+    const t=e.changedTouches[0];
+    const p=posFromXY(t.clientX,t.clientY);
+    const cell=cellAt(p.c,p.r);
+    if(cell) handleTap(cell,{clientX:t.clientX,clientY:t.clientY,preventDefault(){},stopPropagation(){}});
+    e.preventDefault();
+  }
+  tapInfo=null;
+},{passive:false});
+cv.addEventListener('wheel',e=>{ // десктоп-бонус: зум колесом
+  e.preventDefault();
+  const rect=cv.getBoundingClientRect();
+  zoomAt(e.clientX-rect.left,e.clientY-rect.top, e.deltaY<0?1.15:1/1.15);
+},{passive:false});
+
 function setMode(m){ mode=m; landSrc=null; if(!m)setHint(); }
 
 // ================= ИИ =================
+let pendingOffer=-1; // FIX: вместо блокирующего confirm()
+window.answerOffer=function(acc){
+  if(pendingOffer<0)return;
+  const st=states[pendingOffer];
+  document.getElementById('offer').style.display='none';
+  if(acc){ rel[0][pendingOffer]=rel[pendingOffer][0]='ally'; log('🤝 Союз с '+st.name+' заключён!','ally'); }
+  else log('Вы отклонили союз '+st.name+'.');
+  pendingOffer=-1; refreshDiplo();
+};
 function aiStep(){
   for(const st of states){
     if(st.isPlayer)continue;
@@ -690,15 +798,18 @@ function aiStep(){
     }
     if(hasB(id,'port')&&st.gold>150&&Math.random()<0.3){
       const ports=cells.filter(c=>c.bld&&c.bld.type==='port'&&c.owner===id);
-      const w=nearestWater(ports[Math.floor(Math.random()*ports.length)]);
-      if(w){st.gold-=UNIT_COST.warship;spawnUnit({kind:'warship',owner:id,x:cx(w),y:cy(w),tx:cx(w),ty:cy(w),hp:120,home:ports[0]});}
+      const pi=Math.floor(Math.random()*ports.length); // FIX: home = тот же порт, из которого корабль вышел
+      const w=nearestWater(ports[pi]);
+      if(w){st.gold-=UNIT_COST.warship;spawnUnit({kind:'warship',owner:id,x:cx(w),y:cy(w),tx:cx(w),ty:cy(w),hp:120,home:ports[pi]});}
     }
     for(let j=0;j<NATIONS;j++){
       if(j===id)continue;
       if(rel[id][j]==='neutral'&&Math.random()<0.008){ rel[id][j]=rel[j][id]='war'; clearAttacks(id,j); log('⚔️ '+st.name+' объявили войну '+states[j].name+'!','warn'); }
       else if(rel[id][j]==='war'&&Math.random()<0.01){ rel[id][j]=rel[j][id]='neutral'; clearAttacks(id,j); log('🕊️ Мир между '+st.name+' и '+states[j].name); }
-      else if(rel[id][j]==='neutral'&&j===0&&Math.random()<0.006){
-        if(confirm(st.name+' предлагают вам союз. Принять?')){ rel[id][j]=rel[j][id]='ally'; log('🤝 Союз с '+st.name+' заключён!','ally'); }
+      else if(rel[id][j]==='neutral'&&j===0&&Math.random()<0.006&&pendingOffer<0&&!over){
+        pendingOffer=id; // FIX: неблокирующее предложение союза
+        document.getElementById('offerTxt').textContent=st.name+' предлагают вам союз.';
+        document.getElementById('offer').style.display='block';
       }
     }
   }
@@ -785,6 +896,10 @@ function updateHUD(){
   document.getElementById('troopBar').style.width=Math.min(100,P.troops/lim*100)+'%';
   document.getElementById('terr').textContent=territory(0);
   document.getElementById('fronts').textContent=attacks.filter(a=>a.attacker===0).length;
+  // MOBILE: мини-статистика на кнопке панели
+  document.getElementById('panelBtn').textContent=IS_TOUCH
+    ? '☰ 💰'+Math.floor(P.gold)+' 🪖'+Math.floor(P.troops)+'/'+lim
+    : '‹ панель';
 }
 
 // ================= ПОБЕДА =================
@@ -802,24 +917,22 @@ function checkWin(){
 }
 
 // ================= РЕНДЕР =================
-// Слой 1 (мировой): суша, рельсы, фронты, взрывы — в клеточных координатах,
-// масштаб SC*CELL. Слой 2 (экранный): юниты и ракеты фиксированного размера.
 function draw(){
-  ctx.setTransform(1,0,0,1,0,0);
+  ctx.setTransform(DPR,0,0,DPR,0,0); // MOBILE: рендер в логических пикселях с учётом DPR
   ctx.fillStyle='#12395e';
-  ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.fillRect(0,0,VW,VH);
   // рябь воды
   ctx.strokeStyle='rgba(255,255,255,0.04)'; ctx.lineWidth=1;
   for(let k=0;k<14;k++){
-    const y=((tick*8+k*47)%(cv.height+40))-20;
+    const y=((tick*8+k*47)%(VH+40))-20;
     ctx.beginPath();
     ctx.moveTo(0,y);
-    for(let x=0;x<=cv.width;x+=40) ctx.lineTo(x,y+Math.sin((x+tick*30+k*60)/50)*3);
+    for(let x=0;x<=VW;x+=40) ctx.lineTo(x,y+Math.sin((x+tick*30+k*60)/50)*3);
     ctx.stroke();
   }
   if(!cells.length)return;
 
-  const pxScale=SC*CELL;   // сколько экранных пикселей в одной клетке
+  const pxScale=SC*CELL;
   const groups={};
   for(const a of attacks){
     let src=null;
@@ -829,7 +942,7 @@ function draw(){
     const t=Math.min(1,a.progress/100);
     const dx=(a.cell.c+0.5)-(src.c+0.5), dy=(a.cell.r+0.5)-(src.r+0.5);
     const ang=Math.atan2(dy,dx);
-    const L=-0.5+t;   // продвижение внутри клетки, в клеточных единицах
+    const L=-0.5+t;
     (groups[a.grp]=groups[a.grp]||[]).push({a,ang,L});
   }
 
@@ -837,14 +950,12 @@ function draw(){
   ctx.save();
   ctx.translate(OX,OY);
   ctx.scale(pxScale,pxScale);
-  // суша — цветные пятна
   const R=0.8;
   for(const c of cells){
     if(c.water)continue;
     ctx.fillStyle=c.owner>=0?states[c.owner].color:'#3a4150';
     ctx.beginPath(); ctx.arc(c.c+0.5,c.r+0.5,R,0,7); ctx.fill();
   }
-  // железные дороги и торговые пути
   for(const c of cells){
     if(!c.bld||!['factory','city','port'].includes(c.bld.type))continue;
     const o=c.bld.owner;
@@ -879,7 +990,6 @@ function draw(){
       }
     }
   }
-  // фронты: заливка занятой полосы и линия фронта
   for(const g in groups){
     for(const it of groups[g]){
       const ac=it.a.cell;
@@ -896,7 +1006,6 @@ function draw(){
       ctx.restore();
     }
   }
-  // взрывы
   for(let i=booms.length-1;i>=0;i--){
     const b=booms[i];
     b.life-=0.02;
@@ -916,8 +1025,7 @@ function draw(){
   }
   ctx.restore();
 
-  // ---------- ЭКРАННЫЙ СЛОЙ (фиксированные размеры) ----------
-  // солдаты на линиях фронта
+  // ---------- ЭКРАННЫЙ СЛОЙ ----------
   for(const g in groups){
     const col=states[groups[g][0].a.attacker].color;
     for(const it of groups[g]){
@@ -935,11 +1043,11 @@ function draw(){
       ctx.beginPath();ctx.arc(px,py,3.6,0,7);ctx.stroke();
     }
   }
-  // постройки
   ctx.textAlign='center'; ctx.textBaseline='middle';
   for(const c of cells){
     if(!c.bld)continue;
     const [px,py]=toScreen(c.c+0.5,c.r+0.5);
+    if(px<-20||py<-20||px>VW+20||py>VH+20)continue; // MOBILE: не рисуем вне экрана
     ctx.fillStyle='rgba(0,0,0,0.6)';
     ctx.beginPath(); ctx.arc(px,py,11,0,7); ctx.fill();
     ctx.strokeStyle=states[c.bld.owner].color; ctx.lineWidth=2.5;
@@ -947,7 +1055,6 @@ function draw(){
     ctx.fillStyle='#fff'; ctx.font='bold 11px sans-serif';
     ctx.fillText(BLD[c.bld.type].ico,px,py+0.5);
   }
-  // шлейфы юнитов
   for(const u of units){
     const col=u.kind==='train'?'rgba(200,180,140,':u.kind==='fighter'?'rgba(180,220,255,':'rgba(255,255,255,';
     for(const t of u.trail){
@@ -960,9 +1067,9 @@ function draw(){
     ctx.fillStyle='#000';ctx.fillRect(px-9,py-13,18,4);
     ctx.fillStyle='#4ade80';ctx.fillRect(px-9,py-13,18*Math.max(0,hp)/max,4);
   }
-  // юниты
   for(const u of units){
     const [px,py]=toScreen(u.x,u.y);
+    if(px<-30||py<-30||px>VW+30||py>VH+30)continue; // MOBILE: отсечение невидимых юнитов
     const col=states[u.owner].color;
     if(u.kind==='train'){
       ctx.save();ctx.translate(px,py);ctx.rotate(u.ang||0);
@@ -1012,7 +1119,6 @@ function draw(){
       hpBar(px,py,u.hp,80);
     }
   }
-  // ракеты
   for(const m of missiles){
     for(let i=0;i<m.trail.length;i++){
       const t=m.trail[i];
@@ -1035,7 +1141,6 @@ function draw(){
     ctx.strokeStyle='#000';ctx.lineWidth=1;
     ctx.beginPath();ctx.arc(px,py,(big?8:6)*puls,0,7);ctx.stroke();
   }
-  // вспышки, трассеры, дым
   for(let i=flashes.length-1;i>=0;i--){
     const f=flashes[i];
     f.life-=f.kind==='smoke'?0.6:4.5;
@@ -1073,24 +1178,40 @@ function loop(ts){
       }
       for(const c of cells) if(c.bld&&c.bld.cd>0)c.bld.cd-=1;
       updateHUD();
+      checkWin(); // FIX: раз в секунду вместо каждого кадра
     }
     spawnT+=dt; if(spawnT>2.5){spawnT=0;spawnEconomy();}
     updateUnits(dt);
     for(let i=missiles.length-1;i>=0;i--) updateMissile(missiles[i],dt);
     updateAttacks(dt);
     aiT+=dt; if(aiT>2.5){aiT=0;aiStep();}
-    checkWin();
   }
   draw();
   requestAnimationFrame(loop);
 }
 
 // ================= СТАРТ =================
+// MOBILE: подсказки под устройство
+document.getElementById('helpBox').innerHTML=IS_TOUCH
+  ? '<b>Тап</b> по вражеской границе — наступление<br><b>Тап</b> по своей клетке — постройки и войска<br><b>Долгое нажатие</b> — меню дипломатии на чужой клетке<br><b>Два пальца</b> — зум, <b>один палец</b> — панорама'
+  : '<b>ЛКМ</b> по вражеской границе — наступление фронтом<br><b>ПКМ</b> — постройки, юниты, ракеты, дипломатия<br><b>Колесо</b> — зум<br><b>Esc</b> — отмена';
+document.getElementById('howto').innerHTML=IS_TOUCH
+  ? 'Вы — правительство одного из восьми государств. Захватите все чужие земли.<br><br>'+
+    '<b>Тап</b> по вражеской земле у вашей границы — наступление фронтом.<br>'+
+    '<b>Тап</b> по своей клетке — меню: постройки, корабли из порта, истребители, ракеты из шахты, десант.<br>'+
+    '<b>Долгое нажатие</b> на чужой клетке — дипломатия.<br>'+
+    '<b>Два пальца</b> — зум и панорама карты.<br><br>'+
+    'Поезда ходят от фабрик, торговые корабли — между портами, военные корабли и истребители выпускаются вручную.'
+  : 'Вы — правительство одного из восьми государств. Захватите все чужие земли.<br><br>'+
+    '<b>ЛКМ</b> по вражеской земле у вашей границы — наступление фронтом.<br>'+
+    '<b>ПКМ</b> — меню: постройки, корабли из порта, истребители с аэродрома, ракеты из шахты, десант, дипломатия.<br><br>'+
+    'Поезда ходят от фабрик, торговые корабли — между портами, военные корабли и истребители выпускаются вручную через ПКМ.';
 function startGame(){
   genMap(); initState();
   refreshDiplo(); updateHUD(); resize();
   log('Игра началась. 8 государств, победитель один.');
   document.getElementById('overlay').style.display='none';
+  if(IS_TOUCH) setHint('Тап по вражеской границе — наступление. Тап по своей клетке — меню.');
 }
 resize();
 requestAnimationFrame(loop);
