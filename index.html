@@ -50,8 +50,7 @@
     <div style="font-size:11px;color:#8fa0ba;margin-top:8px;line-height:1.5">
       <b>ЛКМ</b> по вражеской границе — наступление фронтом<br>
       <b>ПКМ</b> — постройки, юниты, ракеты, дипломатия<br>
-      <b>Esc</b> — отмена<br><br>
-      🚂 поезда — с <b>фабрик</b>, 🚢 корабли — из <b>портов</b>, ✈️ истребители — с <b>аэродромов</b>, 🚀 ракеты — из <b>шахты</b>
+      <b>Esc</b> — отмена
     </div>
   </div>
   <div id="stage"><canvas id="map"></canvas></div>
@@ -62,8 +61,8 @@
   <h2>🌍 Государства</h2>
   <p>Вы — правительство одного из восьми государств. Захватите все чужие земли.<br><br>
   <b>ЛКМ</b> по вражеской земле у вашей границы — наступление фронтом.<br>
-  <b>ПКМ</b> — меню: постройки, корабли, истребители, ракеты, десант, дипломатия.<br><br>
-  Юниты появляются после постройки: поезда ходят от фабрик к зарубежным городам/фабрикам/портам (нужен мир с получателем), торговые корабли — между портами, военные корабли и истребители выпускаются вручную через ПКМ.</p>
+  <b>ПКМ</b> — меню: постройки, корабли из порта, истребители с аэродрома, ракеты из шахты, десант, дипломатия.<br><br>
+  Поезда ходят от фабрик, торговые корабли — между портами, военные корабли и истребители выпускаются вручную через ПКМ.</p>
   <button class="mini" style="padding:10px 30px;font-size:15px" onclick="startGame()">Начать игру</button>
 </div>
 <script>
@@ -132,8 +131,9 @@ function toScreen(x,y){ return [x*CELL*SC+OX, y*CELL*SC+OY]; } // x,y в кле�
 // ================= ГЕНЕРАЦИЯ КАРТЫ =================
 function genMap(){
   cells=[];
+  // умеренные моря: 3 озера-моря небольшого размера, суша преобладает
   const seas=[];
-  for(let i=0;i<5;i++) seas.push({x:Math.random()*COLS, y:Math.random()*ROWS, r:2+Math.random()*2.8});
+  for(let i=0;i<3;i++) seas.push({x:3+Math.random()*(COLS-6), y:2+Math.random()*(ROWS-4), r:1.6+Math.random()*1.4});
   for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
     let w=false;
     for(const s of seas){
@@ -142,11 +142,16 @@ function genMap(){
     cells.push({c,r,water:w,owner:-1,bld:null});
   }
   const land=cells.filter(c=>!c.water);
+  // столицы: сначала далеко друг от друга, при неудаче — сжимаем требование
   const caps=[];
-  let guard=0;
-  while(caps.length<NATIONS && guard++<3000){
-    const cand=land[Math.floor(Math.random()*land.length)];
-    if(caps.every(p=>Math.hypot(p.c-cand.c,p.r-cand.r)>5.5)) caps.push(cand);
+  for(const minD of [7,5,3,0]){
+    let guard=0;
+    while(caps.length<NATIONS && guard++<600){
+      const cand=land[Math.floor(Math.random()*land.length)];
+      if(caps.includes(cand))continue;
+      if(caps.every(p=>Math.hypot(p.c-cand.c,p.r-cand.r)>=minD)) caps.push(cand);
+    }
+    if(caps.length>=NATIONS)break;
   }
   for(const cl of land){
     let best=0, bd=1e9;
@@ -173,7 +178,7 @@ function hasB(s,type){ return countB(s,type)>0; }
 function atWar(a,b){ return a!==b && rel[a][b]==='war'; }
 function isAlly(a,b){ return a!==b && rel[a][b]==='ally'; }
 function isHostile(a,b){ return a!==b && rel[a][b]==='war'; }
-function cx(cell){ return cell.c+0.5; }  // теперь в клетках, не в пикселях
+function cx(cell){ return cell.c+0.5; }  // центр клетки в клеточных координатах
 function cy(cell){ return cell.r+0.5; }
 function log(msg,cls){
   const el=document.getElementById('log');
@@ -386,7 +391,6 @@ function updateUnit(u,dt){
       if(Math.hypot(best.x-u.x,best.y-u.y)<3 && u.cd>0.35){
         u.cd=0;
         flashes.push({x:u.x,y:u.y,kind:'tracer',x2:best.x,y2:best.y,life:1});
-        booms.push({x:best.x,y:best.y,r:0.35,life:1,small:true});
         if(best.owner===undefined){
           missiles.splice(missiles.indexOf(best),1);
           booms.push({x:best.x,y:best.y,r:0.5,life:1});
@@ -798,8 +802,8 @@ function checkWin(){
 }
 
 // ================= РЕНДЕР =================
-// Слой 1 (мировой): земля, рельсы, фронты, взрывы — масштабируются с картой.
-// Слой 2 (экранный): постройки, юниты, ракеты, трассеры — ФИКСИРОВАННЫЙ размер в пикселях.
+// Слой 1 (мировой): суша, рельсы, фронты, взрывы — в клеточных координатах,
+// масштаб SC*CELL. Слой 2 (экранный): юниты и ракеты фиксированного размера.
 function draw(){
   ctx.setTransform(1,0,0,1,0,0);
   ctx.fillStyle='#12395e';
@@ -815,11 +819,26 @@ function draw(){
   }
   if(!cells.length)return;
 
+  const pxScale=SC*CELL;   // сколько экранных пикселей в одной клетке
+  const groups={};
+  for(const a of attacks){
+    let src=null;
+    if(a.kind==='landing') src=neighbors(a.cell).find(n=>n.water);
+    else src=neighbors(a.cell).find(n=>!n.water&&n.owner===a.attacker);
+    if(!src)continue;
+    const t=Math.min(1,a.progress/100);
+    const dx=(a.cell.c+0.5)-(src.c+0.5), dy=(a.cell.r+0.5)-(src.r+0.5);
+    const ang=Math.atan2(dy,dx);
+    const L=-0.5+t;   // продвижение внутри клетки, в клеточных единицах
+    (groups[a.grp]=groups[a.grp]||[]).push({a,ang,L});
+  }
+
   // ---------- МИРОВОЙ СЛОЙ ----------
   ctx.save();
   ctx.translate(OX,OY);
-  ctx.scale(SC,SC);
-  const R=CELL*0.78;
+  ctx.scale(pxScale,pxScale);
+  // суша — цветные пятна
+  const R=0.8;
   for(const c of cells){
     if(c.water)continue;
     ctx.fillStyle=c.owner>=0?states[c.owner].color:'#3a4150';
@@ -832,7 +851,7 @@ function draw(){
     const maxL=c.bld.type==='factory'?3:2;
     const own=cells.filter(x=>x!==c&&x.bld&&x.bld.owner===o)
       .sort((a,b)=>Math.hypot(a.c-c.c,a.r-c.r)-Math.hypot(b.c-c.c,b.r-c.r)).slice(0,maxL);
-    ctx.lineWidth=c.bld.type==='factory'?2.5:1.5;
+    ctx.lineWidth=c.bld.type==='factory'?0.07:0.045;
     ctx.strokeStyle='#9c8355';
     for(const t of own){
       ctx.beginPath();ctx.moveTo(c.c+0.5,c.r+0.5);ctx.lineTo(t.c+0.5,t.r+0.5);ctx.stroke();
@@ -841,9 +860,9 @@ function draw(){
       const foreign=cells.filter(x=>x!==c&&x.bld&&x.bld.owner!==o&&!atWar(o,x.bld.owner)&&Math.hypot(x.c-c.c,x.r-c.r)<11)
         .sort((a,b)=>Math.hypot(a.c-c.c,a.r-c.r)-Math.hypot(b.c-c.c,b.r-c.r)).slice(0,1);
       for(const t of foreign){
-        ctx.setLineDash([4,4]);
+        ctx.setLineDash([0.13,0.13]);
         ctx.strokeStyle='rgba(255,255,255,0.35)';
-        ctx.lineWidth=1.5;
+        ctx.lineWidth=0.045;
         ctx.beginPath();ctx.moveTo(c.c+0.5,c.r+0.5);ctx.lineTo(t.c+0.5,t.r+0.5);ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -852,27 +871,15 @@ function draw(){
       const fp=cells.filter(x=>x!==c&&x.bld&&x.bld.type==='port'&&x.bld.owner!==o&&!atWar(o,x.bld.owner)&&Math.hypot(x.c-c.c,x.r-c.r)<12)
         .sort((a,b)=>Math.hypot(a.c-c.c,a.r-c.r)-Math.hypot(b.c-c.c,b.r-c.r)).slice(0,1);
       for(const t of fp){
-        ctx.setLineDash([2,5]);
+        ctx.setLineDash([0.06,0.16]);
         ctx.strokeStyle='rgba(190,230,255,0.4)';
-        ctx.lineWidth=1.2;
+        ctx.lineWidth=0.04;
         ctx.beginPath();ctx.moveTo(c.c+0.5,c.r+0.5);ctx.lineTo(t.c+0.5,t.r+0.5);ctx.stroke();
         ctx.setLineDash([]);
       }
     }
   }
-  // фронты: заливка и линия — в мировых координатах
-  const groups={};
-  for(const a of attacks){
-    let src=null;
-    if(a.kind==='landing') src=neighbors(a.cell).find(n=>n.water);
-    else src=neighbors(a.cell).find(n=>!n.water&&n.owner===a.attacker);
-    if(!src)continue;
-    const t=Math.min(1,a.progress/100);
-    const dx=(a.cell.c+0.5)-(src.c+0.5), dy=(a.cell.r+0.5)-(src.r+0.5);
-    const ang=Math.atan2(dy,dx);
-    const L=-CELL/2+t*CELL;
-    (groups[a.grp]=groups[a.grp]||[]).push({a,ang,L});
-  }
+  // фронты: заливка занятой полосы и линия фронта
   for(const g in groups){
     for(const it of groups[g]){
       const ac=it.a.cell;
@@ -881,26 +888,26 @@ function draw(){
       ctx.rotate(it.ang);
       ctx.globalAlpha=0.9;
       ctx.fillStyle=states[it.a.attacker].color;
-      ctx.fillRect(-CELL/2-2,-CELL/2-2,it.L+CELL/2+2,CELL+4);
+      ctx.fillRect(-0.56,-0.56,it.L+0.56,1.12);
       ctx.globalAlpha=1;
       ctx.strokeStyle='rgba(255,255,255,0.9)';
-      ctx.lineWidth=Math.max(2,2.5/SC);
-      ctx.beginPath();ctx.moveTo(it.L,-CELL/2);ctx.lineTo(it.L,CELL/2);ctx.stroke();
+      ctx.lineWidth=2.5/pxScale;
+      ctx.beginPath();ctx.moveTo(it.L,-0.5);ctx.lineTo(it.L,0.5);ctx.stroke();
       ctx.restore();
     }
   }
-  // взрывы (радиус честный — в клетках)
+  // взрывы
   for(let i=booms.length-1;i>=0;i--){
     const b=booms[i];
     b.life-=0.02;
     if(b.life<=0){booms.splice(i,1);continue;}
-    const pr=(1.2-b.life)*b.r*CELL;
-    if(b.small){continue;}
+    if(b.small)continue;
+    const pr=(1.2-b.life)*b.r;
     if(b.big||b.launch){
       ctx.fillStyle=b.launch?'rgba(120,180,255,'+b.life*0.5+')':'rgba(255,'+Math.floor(120*b.life)+',40,'+b.life*0.85+')';
       ctx.beginPath();ctx.arc(b.x,b.y,pr,0,7);ctx.fill();
       ctx.strokeStyle=b.big?'rgba(250,204,21,'+b.life+')':'rgba(255,255,255,'+b.life*0.7+')';
-      ctx.lineWidth=3;
+      ctx.lineWidth=3/pxScale;
       ctx.beginPath();ctx.arc(b.x,b.y,pr*1.15,0,7);ctx.stroke();
     } else {
       ctx.fillStyle='rgba(251,146,60,'+b.life*0.5+')';
@@ -910,7 +917,7 @@ function draw(){
   ctx.restore();
 
   // ---------- ЭКРАННЫЙ СЛОЙ (фиксированные размеры) ----------
-  // солдаты на фронтах
+  // солдаты на линиях фронта
   for(const g in groups){
     const col=states[groups[g][0].a.attacker].color;
     for(const it of groups[g]){
