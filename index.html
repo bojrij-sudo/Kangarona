@@ -48,9 +48,10 @@
     <h3>Журнал</h3>
     <div id="log"></div>
     <div style="font-size:11px;color:#8fa0ba;margin-top:8px;line-height:1.5">
-      <b>ЛКМ</b> по вражеской границе — наступление <b>всем фронтом</b><br>
+      <b>ЛКМ</b> по вражеской границе — наступление фронтом<br>
       <b>ПКМ</b> — постройки, юниты, ракеты, дипломатия<br>
-      <b>Esc</b> — отмена
+      <b>Esc</b> — отмена<br><br>
+      🚂 поезда — с <b>фабрик</b>, 🚢 корабли — из <b>портов</b>, ✈️ истребители — с <b>аэродромов</b>, 🚀 ракеты — из <b>шахты</b>
     </div>
   </div>
   <div id="stage"><canvas id="map"></canvas></div>
@@ -61,8 +62,8 @@
   <h2>🌍 Государства</h2>
   <p>Вы — правительство одного из восьми государств. Захватите все чужие земли.<br><br>
   <b>ЛКМ</b> по вражеской земле у вашей границы — наступление фронтом.<br>
-  <b>ПКМ</b> — меню: постройки, корабли из порта, истребители с аэродрома, ракеты из шахты, десант, дипломатия.<br>
-  Корабли стреляют трассерами, поезда дымят трубами, ракеты летят с огненным шлейфом — всё видно на карте.</p>
+  <b>ПКМ</b> — меню: постройки, корабли, истребители, ракеты, десант, дипломатия.<br><br>
+  Юниты появляются после постройки: поезда ходят от фабрик к зарубежным городам/фабрикам/портам (нужен мир с получателем), торговые корабли — между портами, военные корабли и истребители выпускаются вручную через ПКМ.</p>
   <button class="mini" style="padding:10px 30px;font-size:15px" onclick="startGame()">Начать игру</button>
 </div>
 <script>
@@ -106,17 +107,18 @@ let cells=[], units=[], missiles=[], booms=[], attacks=[], flashes=[];
 let states=[], rel=[];
 let mode=null, selMiss=null, landSrc=null, over=false;
 let ecoT=0, spawnT=0, aiT=0, tick=0, frontG=0;
+let SC=1, OX=0, OY=0;   // масштаб и смещение карты на экране
+const WW=COLS*CELL, WH=ROWS*CELL;
 const cv=document.getElementById('map'), ctx=cv.getContext('2d');
 const ctxMenu=document.getElementById('ctx'), hintEl=document.getElementById('hint');
-cv.width=COLS*CELL; cv.height=ROWS*CELL;
 
 // ================= РАЗМЕР ОКНА =================
 function resize(){
   const stage=document.getElementById('stage');
-  const sw=stage.clientWidth-10, sh=stage.clientHeight-10;
-  const s=Math.max(0.2,Math.min(sw/cv.width, sh/cv.height));
-  cv.style.width=(cv.width*s)+'px';
-  cv.style.height=(cv.height*s)+'px';
+  const w=Math.max(200,stage.clientWidth-8), h=Math.max(150,stage.clientHeight-8);
+  cv.width=w; cv.height=h;
+  SC=Math.min(w/WW, h/WH);
+  OX=(w-WW*SC)/2; OY=(h-WH*SC)/2;
 }
 window.addEventListener('resize',resize);
 function togglePanel(){
@@ -125,6 +127,7 @@ function togglePanel(){
   document.getElementById('panelBtn').textContent=s.classList.contains('hide')?'› панель':'‹ панель';
   setTimeout(resize,250);
 }
+function toScreen(x,y){ return [x*CELL*SC+OX, y*CELL*SC+OY]; } // x,y в клетках
 
 // ================= ГЕНЕРАЦИЯ КАРТЫ =================
 function genMap(){
@@ -170,8 +173,8 @@ function hasB(s,type){ return countB(s,type)>0; }
 function atWar(a,b){ return a!==b && rel[a][b]==='war'; }
 function isAlly(a,b){ return a!==b && rel[a][b]==='ally'; }
 function isHostile(a,b){ return a!==b && rel[a][b]==='war'; }
-function cx(cell){ return cell.c*CELL+CELL/2; }
-function cy(cell){ return cell.r*CELL+CELL/2; }
+function cx(cell){ return cell.c+0.5; }  // теперь в клетках, не в пикселях
+function cy(cell){ return cell.r+0.5; }
 function log(msg,cls){
   const el=document.getElementById('log');
   const d=document.createElement('div');
@@ -300,7 +303,7 @@ function updateUnit(u,dt){
   if(u.kind==='train'){
     addTrail(u,14);
     u.smoke=(u.smoke||0)+dt;
-    if(u.smoke>0.25){u.smoke=0;flashes.push({x:u.x,y:u.y-0.1,kind:'smoke',life:1});}
+    if(u.smoke>0.25){u.smoke=0;flashes.push({x:u.x,y:u.y,kind:'smoke',life:1});}
     if(step(1.6)){
       if(u.tgtCell&&u.tgtCell.bld){
         states[u.owner].gold+=15; states[u.tgtCell.bld.owner].gold+=15;
@@ -324,7 +327,7 @@ function updateUnit(u,dt){
     if(hit){ u.hp-=15*dt; if(u.hp<=0){ units.splice(units.indexOf(u),1); booms.push({x:u.x,y:u.y,r:0.8,life:1}); if(u.owner===0)log('🚤 Десантный корабль потоплен!','warn'); return; } }
     if(step(1.1)){
       units.splice(units.indexOf(u),1);
-      const tgt=cellAt(Math.floor(u.tx/CELL),Math.floor(u.ty/CELL));
+      const tgt=cellAt(Math.floor(u.tx),Math.floor(u.ty));
       const res=tgt?tryStartAttack(tgt,u.owner,'landing'):'water';
       if(res===true&&u.owner===0) log('🚤 Десант высажен — берём плацдарм!');
     }
@@ -343,9 +346,10 @@ function updateUnit(u,dt){
         u.cd=(u.cd||0)+dt;
         if(u.cd>0.5){
           u.cd=0;
-          flashes.push({x:u.x+Math.cos(u.ang)*0.15,y:u.y+Math.sin(u.ang)*0.15,kind:'gun',life:1});
+          flashes.push({x:u.x,y:u.y,kind:'gun',life:1});
           flashes.push({x:u.x,y:u.y,kind:'tracer',x2:best.x,y2:best.y,life:1});
-          best.hp-=14*dt*3; // урон усилен, чтобы бой выглядел живым
+          booms.push({x:best.x,y:best.y,r:0.35,life:1,small:true});
+          best.hp-=42*dt;
           if(best.hp<=0){
             units.splice(units.indexOf(best),1);
             booms.push({x:best.x,y:best.y,r:1.1,life:1});
@@ -382,12 +386,13 @@ function updateUnit(u,dt){
       if(Math.hypot(best.x-u.x,best.y-u.y)<3 && u.cd>0.35){
         u.cd=0;
         flashes.push({x:u.x,y:u.y,kind:'tracer',x2:best.x,y2:best.y,life:1});
+        booms.push({x:best.x,y:best.y,r:0.35,life:1,small:true});
         if(best.owner===undefined){
           missiles.splice(missiles.indexOf(best),1);
           booms.push({x:best.x,y:best.y,r:0.5,life:1});
           log('✈️ Истребитель перехватил ракету!');
         } else {
-          best.hp-=25*dt*3; u.hp-=15*dt;
+          best.hp-=75*dt; u.hp-=15*dt;
           if(best.hp<=0){ units.splice(units.indexOf(best),1); booms.push({x:best.x,y:best.y,r:0.8,life:1}); }
         }
       }
@@ -443,7 +448,7 @@ function updateMissile(m,dt){
   if(d<=m.spec.speed*dt+0.1){
     missiles.splice(missiles.indexOf(m),1);
     if(m.spec.mirv){
-      const victim=cellAt(Math.floor(m.tx/CELL),Math.floor(m.ty/CELL));
+      const victim=cellAt(Math.floor(m.tx),Math.floor(m.ty));
       const t=victim?victim.owner:0;
       const targets=cells.filter(c=>c.owner===t);
       for(let i=0;i<8&&targets.length;i++){
@@ -456,7 +461,7 @@ function updateMissile(m,dt){
 }
 function explode(m){
   booms.push({x:m.x,y:m.y,r:m.spec.r,life:1,big:m.spec.r>2});
-  const cc=Math.floor(m.x/CELL), cr=Math.floor(m.y/CELL);
+  const cc=Math.floor(m.x), cr=Math.floor(m.y);
   for(const c of cells){
     if(Math.hypot(c.c-cc,c.r-cr)<=m.spec.r-0.2){
       if(c.owner!==m.owner&&c.bld) c.bld=null;
@@ -539,9 +544,11 @@ function openCtx(e,cell){
 }
 function canvasPos(e){
   const rect=cv.getBoundingClientRect();
+  const mx=(e.clientX-rect.left)*cv.width/rect.width;
+  const my=(e.clientY-rect.top)*cv.height/rect.height;
   return {
-    c: Math.floor((e.clientX-rect.left)*cv.width/rect.width/CELL),
-    r: Math.floor((e.clientY-rect.top)*cv.height/rect.height/CELL)
+    c: Math.floor((mx-OX)/SC/CELL),
+    r: Math.floor((my-OY)/SC/CELL)
   };
 }
 document.addEventListener('contextmenu',e=>{
@@ -757,7 +764,7 @@ function spawnEconomy(){
       if(tgts.length){
         const t=tgts[Math.floor(Math.random()*tgts.length)];
         const w=nearestWater(c);
-        spawnUnit({kind:'tship',owner:o,x:cx(w),y:cy(w),tx:cx(t),ty:cy(t),tgtCell:t});
+        if(w) spawnUnit({kind:'tship',owner:o,x:cx(w),y:cy(w),tx:cx(t),ty:cy(t),tgtCell:t});
       }
     }
   }
@@ -791,7 +798,10 @@ function checkWin(){
 }
 
 // ================= РЕНДЕР =================
+// Слой 1 (мировой): земля, рельсы, фронты, взрывы — масштабируются с картой.
+// Слой 2 (экранный): постройки, юниты, ракеты, трассеры — ФИКСИРОВАННЫЙ размер в пикселях.
 function draw(){
+  ctx.setTransform(1,0,0,1,0,0);
   ctx.fillStyle='#12395e';
   ctx.fillRect(0,0,cv.width,cv.height);
   // рябь воды
@@ -804,14 +814,18 @@ function draw(){
     ctx.stroke();
   }
   if(!cells.length)return;
-  // суша — цветные пятна без сетки
+
+  // ---------- МИРОВОЙ СЛОЙ ----------
+  ctx.save();
+  ctx.translate(OX,OY);
+  ctx.scale(SC,SC);
   const R=CELL*0.78;
   for(const c of cells){
     if(c.water)continue;
     ctx.fillStyle=c.owner>=0?states[c.owner].color:'#3a4150';
-    ctx.beginPath(); ctx.arc(cx(c),cy(c),R,0,7); ctx.fill();
+    ctx.beginPath(); ctx.arc(c.c+0.5,c.r+0.5,R,0,7); ctx.fill();
   }
-  // === ЖЕЛЕЗНЫЕ ДОРОГИ И ТОРГОВЫЕ ПУТИ ===
+  // железные дороги и торговые пути
   for(const c of cells){
     if(!c.bld||!['factory','city','port'].includes(c.bld.type))continue;
     const o=c.bld.owner;
@@ -821,7 +835,7 @@ function draw(){
     ctx.lineWidth=c.bld.type==='factory'?2.5:1.5;
     ctx.strokeStyle='#9c8355';
     for(const t of own){
-      ctx.beginPath();ctx.moveTo(cx(c),cy(c));ctx.lineTo(cx(t),cy(t));ctx.stroke();
+      ctx.beginPath();ctx.moveTo(c.c+0.5,c.r+0.5);ctx.lineTo(t.c+0.5,t.r+0.5);ctx.stroke();
     }
     if(rel[o].some(r=>r!=='war'&&r!=='self')){
       const foreign=cells.filter(x=>x!==c&&x.bld&&x.bld.owner!==o&&!atWar(o,x.bld.owner)&&Math.hypot(x.c-c.c,x.r-c.r)<11)
@@ -830,7 +844,7 @@ function draw(){
         ctx.setLineDash([4,4]);
         ctx.strokeStyle='rgba(255,255,255,0.35)';
         ctx.lineWidth=1.5;
-        ctx.beginPath();ctx.moveTo(cx(c),cy(c));ctx.lineTo(cx(t),cy(t));ctx.stroke();
+        ctx.beginPath();ctx.moveTo(c.c+0.5,c.r+0.5);ctx.lineTo(t.c+0.5,t.r+0.5);ctx.stroke();
         ctx.setLineDash([]);
       }
     }
@@ -841,12 +855,12 @@ function draw(){
         ctx.setLineDash([2,5]);
         ctx.strokeStyle='rgba(190,230,255,0.4)';
         ctx.lineWidth=1.2;
-        ctx.beginPath();ctx.moveTo(cx(c),cy(c));ctx.lineTo(cx(t),cy(t));ctx.stroke();
+        ctx.beginPath();ctx.moveTo(c.c+0.5,c.r+0.5);ctx.lineTo(t.c+0.5,t.r+0.5);ctx.stroke();
         ctx.setLineDash([]);
       }
     }
   }
-  // === ФРОНТЫ ===
+  // фронты: заливка и линия — в мировых координатах
   const groups={};
   for(const a of attacks){
     let src=null;
@@ -854,180 +868,183 @@ function draw(){
     else src=neighbors(a.cell).find(n=>!n.water&&n.owner===a.attacker);
     if(!src)continue;
     const t=Math.min(1,a.progress/100);
-    const dx=cx(a.cell)-cx(src), dy=cy(a.cell)-cy(src);
+    const dx=(a.cell.c+0.5)-(src.c+0.5), dy=(a.cell.r+0.5)-(src.r+0.5);
     const ang=Math.atan2(dy,dx);
     const L=-CELL/2+t*CELL;
     (groups[a.grp]=groups[a.grp]||[]).push({a,ang,L});
   }
   for(const g in groups){
     for(const it of groups[g]){
+      const ac=it.a.cell;
       ctx.save();
-      ctx.translate(cx(it.a.cell),cy(it.a.cell));
+      ctx.translate(ac.c+0.5,ac.r+0.5);
       ctx.rotate(it.ang);
       ctx.globalAlpha=0.9;
       ctx.fillStyle=states[it.a.attacker].color;
       ctx.fillRect(-CELL/2-2,-CELL/2-2,it.L+CELL/2+2,CELL+4);
       ctx.globalAlpha=1;
-      ctx.strokeStyle='rgba(255,255,255,0.85)';
-      ctx.lineWidth=2.5;
+      ctx.strokeStyle='rgba(255,255,255,0.9)';
+      ctx.lineWidth=Math.max(2,2.5/SC);
       ctx.beginPath();ctx.moveTo(it.L,-CELL/2);ctx.lineTo(it.L,CELL/2);ctx.stroke();
       ctx.restore();
     }
-    const pts=groups[g].map(it=>({
-      x:cx(it.a.cell)+Math.cos(it.ang)*it.L,
-      y:cy(it.a.cell)+Math.sin(it.ang)*it.L
-    }));
-    const col=states[groups[g][0].a.attacker].color;
-    if(pts.length>1){
-      ctx.strokeStyle=col; ctx.lineWidth=3; ctx.globalAlpha=0.5;
-      ctx.beginPath();
-      pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
-      ctx.stroke(); ctx.globalAlpha=1;
+  }
+  // взрывы (радиус честный — в клетках)
+  for(let i=booms.length-1;i>=0;i--){
+    const b=booms[i];
+    b.life-=0.02;
+    if(b.life<=0){booms.splice(i,1);continue;}
+    const pr=(1.2-b.life)*b.r*CELL;
+    if(b.small){continue;}
+    if(b.big||b.launch){
+      ctx.fillStyle=b.launch?'rgba(120,180,255,'+b.life*0.5+')':'rgba(255,'+Math.floor(120*b.life)+',40,'+b.life*0.85+')';
+      ctx.beginPath();ctx.arc(b.x,b.y,pr,0,7);ctx.fill();
+      ctx.strokeStyle=b.big?'rgba(250,204,21,'+b.life+')':'rgba(255,255,255,'+b.life*0.7+')';
+      ctx.lineWidth=3;
+      ctx.beginPath();ctx.arc(b.x,b.y,pr*1.15,0,7);ctx.stroke();
+    } else {
+      ctx.fillStyle='rgba(251,146,60,'+b.life*0.5+')';
+      ctx.beginPath();ctx.arc(b.x,b.y,pr,0,7);ctx.fill();
     }
-    for(const p of pts){
+  }
+  ctx.restore();
+
+  // ---------- ЭКРАННЫЙ СЛОЙ (фиксированные размеры) ----------
+  // солдаты на фронтах
+  for(const g in groups){
+    const col=states[groups[g][0].a.attacker].color;
+    for(const it of groups[g]){
+      const ac=it.a.cell;
+      const fx=(ac.c+0.5)+Math.cos(it.ang)*it.L;
+      const fy=(ac.r+0.5)+Math.sin(it.ang)*it.L;
+      const [px,py]=toScreen(fx,fy);
       ctx.fillStyle='#fff';
       for(let k=-1;k<=1;k++){
         ctx.beginPath();
-        ctx.arc(p.x+Math.sin(tick*4+k*2)*2.5, p.y+Math.sin(tick*3+k)*CELL/3, 2.4,0,7);
+        ctx.arc(px+Math.sin(tick*4+k*2)*2.5, py+Math.sin(tick*3+k)*8, 2.6,0,7);
         ctx.fill();
       }
+      ctx.strokeStyle=col;ctx.lineWidth=1;
+      ctx.beginPath();ctx.arc(px,py,3.6,0,7);ctx.stroke();
     }
   }
   // постройки
+  ctx.textAlign='center'; ctx.textBaseline='middle';
   for(const c of cells){
     if(!c.bld)continue;
-    ctx.fillStyle='rgba(0,0,0,0.55)';
-    ctx.beginPath(); ctx.arc(cx(c),cy(c),10,0,7); ctx.fill();
-    ctx.strokeStyle=states[c.bld.owner].color; ctx.lineWidth=2;
-    ctx.beginPath(); ctx.arc(cx(c),cy(c),10,0,7); ctx.stroke();
-    ctx.fillStyle='#fff'; ctx.font='bold 9px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
-    ctx.fillText(BLD[c.bld.type].ico,cx(c),cy(c)+0.5);
+    const [px,py]=toScreen(c.c+0.5,c.r+0.5);
+    ctx.fillStyle='rgba(0,0,0,0.6)';
+    ctx.beginPath(); ctx.arc(px,py,11,0,7); ctx.fill();
+    ctx.strokeStyle=states[c.bld.owner].color; ctx.lineWidth=2.5;
+    ctx.beginPath(); ctx.arc(px,py,11,0,7); ctx.stroke();
+    ctx.fillStyle='#fff'; ctx.font='bold 11px sans-serif';
+    ctx.fillText(BLD[c.bld.type].ico,px,py+0.5);
   }
-  // === ШЛЕЙФЫ ЮНИТОВ ===
+  // шлейфы юнитов
   for(const u of units){
-    const col=u.kind==='train'?'rgba(200,180,140,':u.kind==='tship'||u.kind==='landing'||u.kind==='warship'?'rgba(255,255,255,':'rgba(180,220,255,';
+    const col=u.kind==='train'?'rgba(200,180,140,':u.kind==='fighter'?'rgba(180,220,255,':'rgba(255,255,255,';
     for(const t of u.trail){
+      const [px,py]=toScreen(t.x,t.y);
       ctx.fillStyle=col+(t.life*0.5)+')';
-      ctx.beginPath();ctx.arc(t.x*CELL,t.y*CELL,u.kind==='train'?2:2.6,0,7);ctx.fill();
+      ctx.beginPath();ctx.arc(px,py,2.4,0,7);ctx.fill();
     }
   }
-  // === ЮНИТЫ ===
-  function hpBar(x,y,hp,max){
-    ctx.fillStyle='#000';ctx.fillRect(x-8,y-12,16,3.5);
-    ctx.fillStyle='#4ade80';ctx.fillRect(x-8,y-12,16*Math.max(0,hp)/max,3.5);
+  function hpBar(px,py,hp,max){
+    ctx.fillStyle='#000';ctx.fillRect(px-9,py-13,18,4);
+    ctx.fillStyle='#4ade80';ctx.fillRect(px-9,py-13,18*Math.max(0,hp)/max,4);
   }
+  // юниты
   for(const u of units){
-    const px=u.x*CELL, py=u.y*CELL;
+    const [px,py]=toScreen(u.x,u.y);
     const col=states[u.owner].color;
     if(u.kind==='train'){
       ctx.save();ctx.translate(px,py);ctx.rotate(u.ang||0);
-      ctx.fillStyle='#facc15';
-      ctx.fillRect(-7,-4,14,8);
-      ctx.fillStyle='#7a5c00';ctx.fillRect(3,-4,4,8);   // тендер
-      ctx.fillStyle='#333';ctx.fillRect(-7,-5,14,1.5);
+      ctx.fillStyle='#facc15';ctx.fillRect(-8,-5,16,10);
+      ctx.fillStyle='#7a5c00';ctx.fillRect(4,-5,4,10);
+      ctx.strokeStyle='#000';ctx.lineWidth=1;ctx.strokeRect(-8,-5,16,10);
+      ctx.fillStyle='#333';ctx.fillRect(-8,-6,16,2);
       ctx.restore();
     } else if(u.kind==='tship'){
       ctx.save();ctx.translate(px,py);ctx.rotate(u.ang||0);
       ctx.fillStyle='#f1f5f9';
       ctx.beginPath();
-      ctx.moveTo(-8,-3.5);ctx.lineTo(6,-3.5);ctx.lineTo(10,0);ctx.lineTo(6,3.5);ctx.lineTo(-8,3.5);ctx.closePath();
+      ctx.moveTo(-10,-4.5);ctx.lineTo(7,-4.5);ctx.lineTo(12,0);ctx.lineTo(7,4.5);ctx.lineTo(-10,4.5);ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle='#556';ctx.lineWidth=1;ctx.stroke();
-      ctx.fillStyle=col;ctx.fillRect(-3,-2.5,4,5);      // трюм цвета страны
+      ctx.strokeStyle='#333';ctx.lineWidth=1.2;ctx.stroke();
+      ctx.fillStyle=col;ctx.fillRect(-4,-3.5,5,7);
       ctx.restore();
     } else if(u.kind==='landing'){
       ctx.save();ctx.translate(px,py);ctx.rotate(u.ang||0);
       ctx.fillStyle=col;
       ctx.beginPath();
-      ctx.moveTo(-7,-3.5);ctx.lineTo(8,-2);ctx.lineTo(8,2);ctx.lineTo(-7,3.5);ctx.closePath();
+      ctx.moveTo(-8,-4);ctx.lineTo(9,-2.5);ctx.lineTo(9,2.5);ctx.lineTo(-8,4);ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle='#000';ctx.lineWidth=1;ctx.stroke();
+      ctx.strokeStyle='#000';ctx.lineWidth=1.2;ctx.stroke();
       ctx.restore();
       hpBar(px,py,u.hp,60);
     } else if(u.kind==='warship'){
       ctx.save();ctx.translate(px,py);ctx.rotate(u.ang||0);
       ctx.fillStyle=col;
       ctx.beginPath();
-      ctx.moveTo(-9,-4);ctx.lineTo(7,-4);ctx.lineTo(12,0);ctx.lineTo(7,4);ctx.lineTo(-9,4);ctx.closePath();
+      ctx.moveTo(-11,-5);ctx.lineTo(8,-5);ctx.lineTo(14,0);ctx.lineTo(8,5);ctx.lineTo(-11,5);ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle='#000';ctx.lineWidth=1.2;ctx.stroke();
-      ctx.fillStyle='#333';ctx.fillRect(-1,-2.5,5,5);   // башня
-      ctx.fillStyle='#ffd54a';ctx.fillRect(4,-1,5,2);   // ствол
+      ctx.strokeStyle='#000';ctx.lineWidth=1.4;ctx.stroke();
+      ctx.fillStyle='#222';ctx.fillRect(-2,-3,6,6);
+      ctx.fillStyle='#ffd54a';ctx.fillRect(4,-1.2,7,2.4);
       ctx.restore();
       hpBar(px,py,u.hp,120);
     } else if(u.kind==='fighter'){
       ctx.save();ctx.translate(px,py);ctx.rotate(u.ang||0);
       ctx.fillStyle=col;
       ctx.beginPath();
-      ctx.moveTo(9,0);ctx.lineTo(-4,-6);ctx.lineTo(-2,0);ctx.lineTo(-4,6);ctx.closePath();
+      ctx.moveTo(11,0);ctx.lineTo(-5,-7);ctx.lineTo(-2,0);ctx.lineTo(-5,7);ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle='#000';ctx.lineWidth=1;ctx.stroke();
-      ctx.fillStyle='#ffd54a';ctx.fillRect(-6,-1.2,3,2.4); // сопло
+      ctx.strokeStyle='#000';ctx.lineWidth=1.2;ctx.stroke();
+      ctx.fillStyle='#ffd54a';ctx.fillRect(-8,-1.5,4,3);
       ctx.restore();
       hpBar(px,py,u.hp,80);
     }
   }
-  // === РАКЕТЫ: шлейф + светящаяся голова ===
+  // ракеты
   for(const m of missiles){
-    // огненный шлейф
     for(let i=0;i<m.trail.length;i++){
       const t=m.trail[i];
-      const a=t.life*0.8*(i/m.trail.length);
+      const [px,py]=toScreen(t.x,t.y);
+      const a=t.life*0.85*(i/m.trail.length);
       ctx.fillStyle='rgba(255,'+(120+Math.floor(100*(i/m.trail.length)))+',60,'+a+')';
-      ctx.beginPath();ctx.arc(t.x*CELL,t.y*CELL,2.2+2.5*(i/m.trail.length),0,7);ctx.fill();
+      ctx.beginPath();ctx.arc(px,py,3+4*(i/m.trail.length),0,7);ctx.fill();
     }
-    const px=m.x*CELL, py=m.y*CELL;
+    const [px,py]=toScreen(m.x,m.y);
     const big=m.spec.r>2;
     const puls=big?1+0.25*Math.sin(tick*12):1;
-    // ореол
     ctx.save();
     ctx.shadowColor=big?'#ff5533':'#ffaa33';
-    ctx.shadowBlur=big?16:9;
+    ctx.shadowBlur=big?18:10;
     ctx.fillStyle=big?'#ff4400':'#fb923c';
-    ctx.beginPath();ctx.arc(px,py,(big?5:3.5)*puls,0,7);ctx.fill();
+    ctx.beginPath();ctx.arc(px,py,(big?8:6)*puls,0,7);ctx.fill();
     ctx.restore();
-    // корпус
     ctx.fillStyle='#fff';
-    ctx.beginPath();ctx.arc(px,py,big?2.6:1.8,0,7);ctx.fill();
+    ctx.beginPath();ctx.arc(px,py,big?4:2.6,0,7);ctx.fill();
+    ctx.strokeStyle='#000';ctx.lineWidth=1;
+    ctx.beginPath();ctx.arc(px,py,(big?8:6)*puls,0,7);ctx.stroke();
   }
-  // === ВСПЫШКИ ВЫСТРЕЛОВ, ТРАССЕРЫ, ДЫМ ===
+  // вспышки, трассеры, дым
   for(let i=flashes.length-1;i>=0;i--){
     const f=flashes[i];
     f.life-=f.kind==='smoke'?0.6:4.5;
     if(f.life<=0){flashes.splice(i,1);continue;}
-    const px=f.x*CELL, py=f.y*CELL;
+    const [px,py]=toScreen(f.x,f.y);
     if(f.kind==='gun'){
       ctx.fillStyle='rgba(255,240,150,'+f.life+')';
-      ctx.beginPath();ctx.arc(px,py,4+f.life*3,0,7);ctx.fill();
+      ctx.beginPath();ctx.arc(px,py,4+f.life*4,0,7);ctx.fill();
     } else if(f.kind==='tracer'){
+      const [x2,y2]=toScreen(f.x2,f.y2);
       ctx.strokeStyle='rgba(255,255,180,'+f.life*0.9+')';
-      ctx.lineWidth=1.6;
-      ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(f.x2*CELL,f.y2*CELL);ctx.stroke();
+      ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(x2,y2);ctx.stroke();
     } else if(f.kind==='smoke'){
-      ctx.fillStyle='rgba(180,180,180,'+(f.life*0.4)+')';
-      ctx.beginPath();ctx.arc(px,py,3+(1-f.life)*4,0,7);ctx.fill();
-    } else if(f.kind==='splash'){
-      ctx.strokeStyle='rgba(200,240,255,'+f.life+')';
-      ctx.lineWidth=1.5;
-      ctx.beginPath();ctx.arc(px,py,(1-f.life)*7+2,0,7);ctx.stroke();
-    }
-  }
-  // === ВЗРЫВЫ ===
-  for(let i=booms.length-1;i>=0;i--){
-    const b=booms[i];
-    b.life-=0.02;
-    if(b.life<=0){booms.splice(i,1);continue;}
-    const pr=(1.2-b.life)*b.r*CELL;
-    if(b.big||b.launch){
-      // заполненный огненный шар
-      ctx.fillStyle=b.launch?'rgba(120,180,255,'+b.life*0.5+')':'rgba(255,'+Math.floor(120*b.life)+',40,'+b.life*0.85+')';
-      ctx.beginPath();ctx.arc(b.x*CELL,b.y*CELL,pr,0,7);ctx.fill();
-      ctx.strokeStyle=b.big?'rgba(250,204,21,'+b.life+')':'rgba(255,255,255,'+b.life*0.7+')';
-      ctx.lineWidth=3;
-      ctx.beginPath();ctx.arc(b.x*CELL,b.y*CELL,pr*1.15,0,7);ctx.stroke();
-    } else {
-      ctx.fillStyle='rgba(251,146,60,'+b.life*0.5+')';
-      ctx.beginPath();ctx.arc(b.x*CELL,b.y*CELL,pr,0,7);ctx.fill();
+      ctx.fillStyle='rgba(190,190,190,'+(f.life*0.4)+')';
+      ctx.beginPath();ctx.arc(px,py,4+(1-f.life)*5,0,7);ctx.fill();
     }
   }
 }
