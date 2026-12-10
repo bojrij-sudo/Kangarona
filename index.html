@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Государства — стратегия завоевания</title>
 <style>
-  html,body{margin:0;height:100%;background:#15181f;color:#e8e8e8;font-family:'Segoe UI',Arial,sans-serif;overflow:hidden}
+  html,body{margin:0;height:100%;background:#0e2233;color:#e8e8e8;font-family:'Segoe UI',Arial,sans-serif;overflow:hidden}
   #wrap{display:flex;height:100%}
   #side{width:280px;flex:0 0 280px;background:#1d212b;padding:12px;box-sizing:border-box;overflow-y:auto;border-right:1px solid #2c3140}
   #side h1{font-size:18px;margin:0 0 8px}
@@ -26,7 +26,8 @@
   #overlay{position:fixed;inset:0;background:rgba(10,12,16,.92);display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;z-index:10;padding:20px;box-sizing:border-box}
   #overlay h2{font-size:26px;margin:0 0 12px}
   #overlay p{max-width:620px;line-height:1.6;color:#c8d0dc;font-size:14px}
-  canvas{display:block;cursor:crosshair}
+  #stage{display:flex;align-items:center;justify-content:center;height:100%;padding:8px;box-sizing:border-box}
+  canvas{max-width:100%;max-height:100%;cursor:crosshair;border-radius:12px;box-shadow:0 0 40px rgba(0,0,0,.5)}
   .warn{color:#f87171}.good{color:#4ade80}.ally{color:#7dd3fc}.neu{color:#cbd5e1}
   #hint{position:fixed;bottom:10px;left:292px;font-size:12px;color:#9fb0c8;background:rgba(20,24,32,.8);padding:5px 10px;border-radius:6px;display:none;z-index:20}
 </style>
@@ -50,16 +51,15 @@
       <b>Esc</b> — отмена
     </div>
   </div>
-  <canvas id="map"></canvas>
+  <div id="stage"><canvas id="map"></canvas></div>
 </div>
 <div id="ctx"></div>
 <div id="hint"></div>
 <div id="overlay">
   <h2>🌍 Государства</h2>
   <p>Вы — правительство одного из восьми государств. Захватите все чужие земли.<br><br>
-  <b>Управление:</b> <b>ЛКМ</b> по вражеской клетке у вашей границы — атака. Войска <b>продвигаются</b> вглубь сами: фронт расползается по территории противника. Чем больше армия — тем быстрее наступление; <b>укрепления</b> врага его замедляют, а много одновременных фронтов распыляет силы.<br>
-  <b>ПКМ</b> открывает меню: постройки на своей земле, корабли из порта, истребители с аэродрома, ракеты из шахты, десант с берега.<br><br>
-  Побеждает тот, кто объединит под собой всю карту.</p>
+  <b>ЛКМ</b> по вражеской земле у вашей границы — наступление: колонна войск движется вперёд и территория <b>переходит под ваш контроль</b> без всяких шкал — фронт сам катится вглубь. Чем больше армия, тем быстрее; <b>укрепления</b> врага замедляют, много фронтов распыляет силы.<br>
+  <b>ПКМ</b> открывает меню: постройки, корабли, истребители, ракеты, десант, дипломатия.</p>
   <button class="mini" style="padding:10px 30px;font-size:15px" onclick="startGame()">Начать игру</button>
 </div>
 <script>
@@ -195,10 +195,10 @@ function attackSpeed(a){
   const st=states[a.attacker];
   const forts=fortsNear(a.cell,a.cell.owner);
   const active=attacks.filter(x=>x.attacker===a.attacker).length;
-  const boost=0.5+Math.min(1.2, st.troops/troopLimit(a.attacker));   // 0.5..1.7
-  const fortPen=Math.pow(0.55,forts);                                 // каждое укрепление ×0.55
-  const spread=1/Math.sqrt(active);                                   // много фронтов — каждый медленнее
-  return 9*boost*fortPen*spread;
+  const boost=0.5+Math.min(1.2, st.troops/troopLimit(a.attacker));
+  const fortPen=Math.pow(0.55,forts);
+  const spread=1/Math.sqrt(active);
+  return 14*boost*fortPen*spread;
 }
 function attackDrain(a){
   const active=attacks.filter(x=>x.attacker===a.attacker).length;
@@ -216,7 +216,6 @@ function updateAttacks(dt){
     if(a.progress>=100){
       captureCell(a.cell,a.attacker);
       attacks.splice(i,1);
-      // продвижение: фронт катится дальше вглубь
       if(st.troops>10){
         for(const n of neighbors(a.cell)){
           if(n.water||n.owner<0||n.owner===a.attacker)continue;
@@ -231,8 +230,8 @@ function captureCell(cell,newOwner){
   const old=cell.owner;
   if(cell.bld) cell.bld.owner=newOwner;
   cell.owner=newOwner;
-  if(newOwner===0) log('📍 Войска заняли клетку'+(cell.bld?' вместе с постройкой':''),'good');
-  else if(old===0) log('📍 Враг занял вашу клетку!','warn');
+  if(newOwner===0) log('📍 Войска заняли территорию'+(cell.bld?' вместе с постройкой':''),'good');
+  else if(old===0) log('📍 Враг занял вашу территорию!','warn');
   refreshDiplo();
 }
 
@@ -418,7 +417,7 @@ function openCtx(e,cell){
       });
     } else if(cell.bld.type==='port'){
       ctxMenu.appendChild(ch('Порт'));
-      ctxMenu.appendChild(ci('🚢 Военный корабль — '+UNIT_COST.warship,()=>{mode='warship';setHint('ЛКМ по целевому морю для курса корабля… нет — корабль выйдет сразу. Режим отменён.');spawnWarship(cell);},gold<UNIT_COST.warship));
+      ctxMenu.appendChild(ci('🚢 Военный корабль — '+UNIT_COST.warship,()=>spawnWarship(cell),gold<UNIT_COST.warship));
     } else if(cell.bld.type==='airbase'){
       ctxMenu.appendChild(ch('Аэродром'));
       ctxMenu.appendChild(ci('✈️ Выпустить истребитель — '+UNIT_COST.fighter,()=>spawnFighter(cell),gold<UNIT_COST.fighter));
@@ -437,7 +436,6 @@ function openCtx(e,cell){
       },gold<UNIT_COST.landing));
     }
   } else {
-    // чужая/вода — общие действия
     ctxMenu.appendChild(ch('Информация'));
     const who=cell.owner>=0?states[cell.owner].name:(cell.water?'Море':'Ничейная земля');
     const info=document.createElement('div');
@@ -445,21 +443,31 @@ function openCtx(e,cell){
     info.textContent=who+(cell.bld?' · '+BLD[cell.bld.type].name:'');
     ctxMenu.appendChild(info);
     if(cell.owner!==P&&cell.owner>=0){
-      if(rel[P][cell.owner]==='neutral') ctxMenu.appendChild(ci('⚔️ Объявить войну '+states[cell.owner].name,()=>declareWar(cell.owner)));
+      if(rel[P][cell.owner]==='neutral'){
+        ctxMenu.appendChild(ci('⚔️ Объявить войну '+states[cell.owner].name,()=>declareWar(cell.owner)));
+        ctxMenu.appendChild(ci('🤝 Предложить союз '+states[cell.owner].name,()=>proposeAlliance(cell.owner)));
+      }
       if(rel[P][cell.owner]==='war') ctxMenu.appendChild(ci('🕊️ Предложить мир '+states[cell.owner].name,()=>offerPeace(cell.owner)));
-      if(rel[P][cell.owner]==='neutral') ctxMenu.appendChild(ci('🤝 Предложить союз '+states[cell.owner].name,()=>proposeAlliance(cell.owner)));
     }
   }
   const x=Math.min(e.clientX,innerWidth-230), y=Math.min(e.clientY,innerHeight-ctxMenu.offsetHeight-10);
   ctxMenu.style.left=x+'px'; ctxMenu.style.top=y+'px';
   ctxMenu.style.display='block';
 }
+// координаты мыши с учётом масштабирования канваса
+function canvasPos(e){
+  const rect=cv.getBoundingClientRect();
+  return {
+    c: Math.floor((e.clientX-rect.left)*cv.width/rect.width/CELL),
+    r: Math.floor((e.clientY-rect.top)*cv.height/rect.height/CELL)
+  };
+}
 document.addEventListener('contextmenu',e=>{
   if(over)return;
+  if(e.target!==cv)return;
   e.preventDefault();
-  const rect=cv.getBoundingClientRect();
-  const c=Math.floor((e.clientX-rect.left)/CELL), r=Math.floor((e.clientY-rect.top)/CELL);
-  const cell=cellAt(c,r);
+  const p=canvasPos(e);
+  const cell=cellAt(p.c,p.r);
   if(!cell){hideCtx();return;}
   openCtx(e,cell);
 });
@@ -500,9 +508,8 @@ function spawnFighter(airCell){
 // ================= КЛИК ЛКМ =================
 cv.addEventListener('click', e=>{
   if(over)return;
-  const rect=cv.getBoundingClientRect();
-  const c=Math.floor((e.clientX-rect.left)/CELL), r=Math.floor((e.clientY-rect.top)/CELL);
-  const cell=cellAt(c,r);
+  const p=canvasPos(e);
+  const cell=cellAt(p.c,p.r);
   if(!cell)return;
   const P=0;
   if(mode==='missile'){
@@ -527,18 +534,17 @@ cv.addEventListener('click', e=>{
       setMode(null);
     }
   } else {
-    // прямая атака ЛКМ
     const res=tryStartAttack(cell,P,'land');
     const msgs={
       peace:'Нет войны с этим государством. ПКМ по вражеской земле → объявить войну.',
       'no-route':'Нужен ваш сухопутный сосед у цели. Через море — десант (ПКМ по своему берегу).',
       notroops:'Слишком мало войск для наступления (нужно 8+).',
-      busy:'Наступление на эту клетку уже идёт.',
-      water:'Это вода — сухопутные войска туда не пройдут.',
+      busy:'Наступление сюда уже идёт.',
+      water:'Это море — сухопутные войска туда не пройдут.',
       own:'Это ваша территория.',
-      free:'Ничейная земля — постройте здесь через ПКМ.'
+      free:'Ничейная земля.'
     };
-    if(res===true){ log('⚔️ Начато наступление на '+states[cell.owner].name); setMode(null); }
+    if(res===true){ log('⚔️ Наступление на '+states[cell.owner].name); setMode(null); }
     else if(msgs[res]) log(msgs[res],'warn');
   }
   updateHUD();
@@ -569,7 +575,6 @@ function aiStep(){
         empty[Math.floor(Math.random()*empty.length)].bld={type:want,owner:id,cd:0};
       }
     }
-    // наступления
     if(st.troops>25){
       const fronts=cells.filter(c=>c.owner===id&&!c.water&&neighbors(c).some(n=>!n.water&&n.owner>=0&&n.owner!==id&&atWar(id,n.owner)));
       const active=attacks.filter(x=>x.attacker===id).length;
@@ -579,7 +584,6 @@ function aiStep(){
         if(tgt) attacks.push({cell:tgt,attacker:id,progress:0,kind:'land'});
       }
     }
-    // ракеты
     if(hasB(id,'silo')&&rel[id].includes('war')&&Math.random()<0.15){
       const list=MISSILES.filter(m=>m.cost<=st.gold);
       if(list.length){
@@ -592,13 +596,11 @@ function aiStep(){
         }
       }
     }
-    // флот
     if(hasB(id,'port')&&st.gold>150&&Math.random()<0.2){
       const ports=cells.filter(c=>c.bld&&c.bld.type==='port'&&c.owner===id);
       const w=nearestWater(ports[Math.floor(Math.random()*ports.length)]);
       if(w){st.gold-=UNIT_COST.warship;spawnUnit({kind:'warship',owner:id,x:cx(w),y:cy(w),tx:cx(w),ty:cy(w),hp:120,home:ports[0],seed:Math.random()*7});}
     }
-    // дипломатия
     for(let j=0;j<NATIONS;j++){
       if(j===id)continue;
       if(rel[id][j]==='neutral'&&Math.random()<0.008){ rel[id][j]=rel[j][id]='war'; clearAttacks(id,j); log('⚔️ '+st.name+' объявили войну '+states[j].name+'!','warn'); }
@@ -705,23 +707,64 @@ function checkWin(){
   }
 }
 
-// ================= РЕНДЕР =================
+// ================= РЕНДЕР: ПЯТНА БЕЗ СЕТОК =================
 function draw(){
-  ctx.clearRect(0,0,cv.width,cv.height);
+  // море — сплошной фон
+  ctx.fillStyle='#12395e';
+  ctx.fillRect(0,0,cv.width,cv.height);
+  // лёгкая рябь воды
+  ctx.strokeStyle='rgba(255,255,255,0.04)';
+  ctx.lineWidth=1;
+  for(let k=0;k<14;k++){
+    const y=((tick*8+k*47)%(cv.height+40))-20;
+    ctx.beginPath();
+    ctx.moveTo(0,y);
+    for(let x=0;x<=cv.width;x+=40) ctx.lineTo(x,y+Math.sin((x+tick*30+k*60)/50)*3);
+    ctx.stroke();
+  }
+  // суша: перекрывающиеся круги — сплошные цветные пятна без сетки
+  const R=CELL*0.78;
   for(const c of cells){
-    ctx.fillStyle=c.water?'#17395c':(c.owner>=0?shade(states[c.owner].color,c.bld?0.1:0):'#3a4150');
-    ctx.fillRect(c.c*CELL,c.r*CELL,CELL-1,CELL-1);
-    if(c.bld){
-      ctx.fillStyle='rgba(0,0,0,0.55)';
-      ctx.beginPath(); ctx.arc(cx(c),cy(c),10,0,7); ctx.fill();
-      ctx.strokeStyle=states[c.bld.owner].color; ctx.lineWidth=2;
-      ctx.beginPath(); ctx.arc(cx(c),cy(c),10,0,7); ctx.stroke();
-      ctx.fillStyle='#fff'; ctx.font='bold 9px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
-      ctx.fillText(BLD[c.bld.type].ico,cx(c),cy(c)+0.5);
+    if(c.water)continue;
+    const col=c.owner>=0?states[c.owner].color:'#3a4150';
+    ctx.fillStyle=col;
+    ctx.beginPath();
+    ctx.arc(cx(c),cy(c),R,0,7);
+    ctx.fill();
+  }
+  // наступление: пятно атакующего наползает на клетку вместо шкалы
+  for(const a of attacks){
+    let src=null;
+    for(const nb of neighbors(a.cell)) if(nb.owner===a.attacker&&!nb.water){src=nb;break;}
+    if(!src)continue;
+    const t=Math.min(1,a.progress/100);
+    const x0=cx(src), y0=cy(src), x1=cx(a.cell), y1=cy(a.cell);
+    // растущее пятно захвата
+    ctx.fillStyle=states[a.attacker].color;
+    ctx.beginPath();
+    ctx.arc(x0+(x1-x0)*t, y0+(y1-y0)*t, R*(0.6+t*0.9), 0, 7);
+    ctx.fill();
+    // колонна войск впереди пятна
+    for(let k=0;k<5;k++){
+      const tt=Math.min(1,t+0.12+k*0.05);
+      const px=x0+(x1-x0)*tt, py=y0+(y1-y0)*tt;
+      ctx.beginPath();
+      ctx.arc(px+Math.sin(tick*3+k*2)*2.5, py+Math.cos(tick*2.5+k)*2.5, 3, 0, 7);
+      ctx.fill();
     }
   }
+  // постройки
+  for(const c of cells){
+    if(!c.bld)continue;
+    ctx.fillStyle='rgba(0,0,0,0.55)';
+    ctx.beginPath(); ctx.arc(cx(c),cy(c),10,0,7); ctx.fill();
+    ctx.strokeStyle=states[c.bld.owner].color; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(cx(c),cy(c),10,0,7); ctx.stroke();
+    ctx.fillStyle='#fff'; ctx.font='bold 9px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(BLD[c.bld.type].ico,cx(c),cy(c)+0.5);
+  }
   // ж/д линии
-  ctx.strokeStyle='rgba(255,255,255,0.10)';
+  ctx.strokeStyle='rgba(255,255,255,0.12)';
   for(const c of cells){
     if(!c.bld||!['factory','city','port'].includes(c.bld.type))continue;
     const n=c.bld.type==='factory'?2:1;
@@ -731,30 +774,6 @@ function draw(){
       ctx.lineWidth=c.bld.type==='factory'?2:1;
       ctx.beginPath();ctx.moveTo(cx(c),cy(c));ctx.lineTo(cx(t),cy(t));ctx.stroke();
     }
-  }
-  // фронты: полоска и колонна наступающих войск
-  for(const a of attacks){
-    // ближайшая своя клетка-источник
-    let src=null, bd=1e9;
-    for(const nb of neighbors(a.cell))
-      if(nb.owner===a.attacker&&!nb.water){const d=0;if(d<bd){src=nb;break;}}
-    if(src){
-      const t=Math.min(1,a.progress/100);
-      const x0=cx(src), y0=cy(src), x1=cx(a.cell), y1=cy(a.cell);
-      // колонна из нескольких «солдат» на разной глубине
-      ctx.fillStyle=states[a.attacker].color;
-      for(let k=0;k<5;k++){
-        const tt=Math.max(0,t-k*0.06);
-        const px=x0+(x1-x0)*tt, py=y0+(y1-y0)*tt;
-        ctx.beginPath();ctx.arc(px+Math.sin(tick*3+k*2)*3,py+Math.cos(tick*2.5+k)*3,3,0,7);ctx.fill();
-      }
-      ctx.strokeStyle=states[a.attacker].color;ctx.lineWidth=2;
-      ctx.beginPath();ctx.arc(x0+(x1-x0)*t,y0+(y1-y0)*t,CELL*0.32,0,7);ctx.stroke();
-    }
-    ctx.fillStyle='rgba(220,40,40,0.25)';
-    ctx.fillRect(a.cell.c*CELL,a.cell.r*CELL,CELL-1,CELL-1);
-    ctx.fillStyle='#f87171';
-    ctx.fillRect(a.cell.c*CELL,a.cell.r*CELL+CELL-5,(CELL-1)*Math.min(1,a.progress/100),3);
   }
   // юниты
   for(const u of units){
@@ -786,14 +805,6 @@ function draw(){
     ctx.lineWidth=b.big?4:2;
     ctx.beginPath();ctx.arc(b.x*CELL,b.y*CELL,b.r*CELL*(1.2-b.life),0,7);ctx.stroke();
   }
-}
-function shade(hex,amt){
-  const n=parseInt(hex.slice(1),16);
-  let r=(n>>16)&255,g=(n>>8)&255,b=n&255;
-  r=Math.round(r*(1-amt*0.6)+255*amt*0.35);
-  g=Math.round(g*(1-amt*0.6)+255*amt*0.35);
-  b=Math.round(b*(1-amt*0.6)+255*amt*0.35);
-  return 'rgb('+r+','+g+','+b+')';
 }
 
 // ================= ГЛАВНЫЙ ЦИКЛ =================
